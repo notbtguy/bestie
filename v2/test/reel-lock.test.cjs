@@ -1,0 +1,112 @@
+const { JSDOM } = require('jsdom');
+const fs = require('fs');
+const src = fs.readFileSync('/tmp/app/assets/bestie.js', 'utf8');
+
+const BIG = { width: 390, height: 844, top: 0, left: 0, right: 390, bottom: 844, x: 0, y: 0 };
+const ZERO = { width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0, x: 0, y: 0 };
+
+function setup(url, { bigVideo = true } = {}) {
+  const html = `<!doctype html><html><body>
+    <div id="thread" style="overflow-y:auto"><div>message</div></div>
+    <div id="viewer" role="dialog">
+      <div id="scroller" style="overflow-y:auto">
+        <video id="v1"></video>
+        <div id="wrap2"><video id="v2"></video></div>
+        <div id="wrap3"><video id="v3"></video></div>
+      </div>
+      <div id="comments" style="overflow-y:auto"><div>c</div></div>
+    </div>
+  </body></html>`;
+  const dom = new JSDOM(html, { url, runScripts: 'outside-only', pretendToBeVisual: true });
+  const w = dom.window;
+  Object.defineProperty(w, 'innerWidth', { value: 390, configurable: true });
+  Object.defineProperty(w, 'innerHeight', { value: 844, configurable: true });
+  w.Element.prototype.getBoundingClientRect = function () {
+    return this.id === 'v1' && bigVideo ? BIG : ZERO;
+  };
+  const scrollable = ['scroller', 'thread', 'comments'];
+  Object.defineProperty(w.HTMLElement.prototype, 'scrollHeight', {
+    configurable: true, get() { return scrollable.includes(this.id) ? 2000 : 0; }
+  });
+  Object.defineProperty(w.HTMLElement.prototype, 'clientHeight', {
+    configurable: true, get() { return scrollable.includes(this.id) ? 600 : 0; }
+  });
+  w.HTMLMediaElement.prototype.play = function () {};
+  w.HTMLMediaElement.prototype.pause = function () {};
+  return w;
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let pass = 0, fail = 0;
+function check(name, cond, extra) {
+  if (cond) { pass++; console.log('PASS  ' + name); }
+  else { fail++; console.log('FAIL  ' + name + (extra ? '  -> ' + extra : '')); }
+}
+
+(async () => {
+  // 1. reel opened from a DM: big video in a modal over /direct/
+  {
+    const w = setup('https://www.instagram.com/direct/t/123456/');
+    w.eval(src);
+    await sleep(500);
+    const d = w.document;
+    const scroller = d.getElementById('scroller');
+    check('modal reel: scroll container frozen', scroller.style.overflow === 'hidden', 'overflow=' + scroller.style.overflow);
+    check('modal reel: touch-action none', scroller.style.touchAction === 'none', 'touchAction=' + scroller.style.touchAction);
+    check('modal reel: next reel 1 hidden', d.getElementById('v2').closest('[style*="display: none"]') !== null);
+    check('modal reel: next reel 2 hidden', d.getElementById('v3').closest('[style*="display: none"]') !== null);
+    check('modal reel: playing video kept visible', d.getElementById('v1').style.display !== 'none');
+    check('modal reel: loop disabled', d.getElementById('v1').loop === false);
+
+    const swipe = new w.Event('touchmove', { cancelable: true, bubbles: true });
+    scroller.dispatchEvent(swipe);
+    check('modal reel: swipe blocked', swipe.defaultPrevented === true);
+
+    const comments = d.getElementById('comments');
+    const cScroll = new w.Event('touchmove', { cancelable: true, bubbles: true });
+    comments.dispatchEvent(cScroll);
+    check('modal reel: comment sheet still scrolls', cScroll.defaultPrevented === false);
+  }
+
+  // 2. plain DM thread with no video: nothing locked
+  {
+    const w = setup('https://www.instagram.com/direct/t/123456/', { bigVideo: false });
+    w.eval(src);
+    await sleep(400);
+    const d = w.document;
+    const scroller = d.getElementById('scroller');
+    check('dm thread: no lock without a reel', scroller.style.overflow !== 'hidden', 'overflow=' + scroller.style.overflow);
+    check('dm thread: videos untouched', d.getElementById('v2').closest('[style*="display: none"]') === null);
+    const swipe = new w.Event('touchmove', { cancelable: true, bubbles: true });
+    d.getElementById('thread').dispatchEvent(swipe);
+    check('dm thread: scrolling allowed', swipe.defaultPrevented === false);
+  }
+
+  // 3. reel permalink route with no big video yet: still locked
+  {
+    const w = setup('https://www.instagram.com/reel/Cxyz123/', { bigVideo: false });
+    w.eval(src);
+    await sleep(400);
+    const d = w.document;
+    check('reel route: scroll container frozen', d.getElementById('scroller').style.overflow === 'hidden');
+    const swipe = new w.Event('touchmove', { cancelable: true, bubbles: true });
+    d.getElementById('scroller').dispatchEvent(swipe);
+    check('reel route: swipe blocked', swipe.defaultPrevented === true);
+  }
+
+  // 4. end card appears when the reel finishes
+  {
+    const w = setup('https://www.instagram.com/reel/Cxyz123/');
+    w.eval(src);
+    await sleep(400);
+    const d = w.document;
+    d.getElementById('v1').dispatchEvent(new w.Event('ended'));
+    await sleep(50);
+    const card = [...d.querySelectorAll('div')].find((el) => (el.textContent || '').includes('end of this reel'));
+    check('end card shown after reel ends', !!card);
+    check('end card offers back to chat', !!card && card.textContent.includes('Back to chat'));
+  }
+
+  console.log(`\n${pass} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+})();
