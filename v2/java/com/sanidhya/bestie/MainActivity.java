@@ -163,11 +163,30 @@ public class MainActivity extends Activity {
         final String fallback = key.equals("chat") ? START_URL
                 : key.equals("activity") ? ACTIVITY_URL
                 : profileUrl();
+        final String k = key;
         String js = "(function(){try{return !!(window.__bestie&&window.__bestie.nav('"
                 + key + "'));}catch(e){return false;}})()";
         web.evaluateJavascript(js, new android.webkit.ValueCallback<String>() {
             @Override public void onReceiveValue(String value) {
-                if (value == null || !value.contains("true")) web.loadUrl(fallback);
+                if (value != null && value.contains("true")) return;
+                if (!k.equals("profile")) {
+                    web.loadUrl(fallback);
+                    return;
+                }
+                /* Profile: ask the page who is logged in before going anywhere. */
+                String who = "(function(){try{return (window.__bestie&&window.__bestie.whoami&&window.__bestie.whoami())||'';}catch(e){return '';}})()";
+                web.evaluateJavascript(who, new android.webkit.ValueCallback<String>() {
+                    @Override public void onReceiveValue(String name) {
+                        String u = name == null ? "" : name.replace("\"", "").trim();
+                        if (u.length() > 0 && !u.equals("null")) {
+                            web.loadUrl("https://www.instagram.com/" + u + "/");
+                        } else {
+                            android.widget.Toast.makeText(MainActivity.this,
+                                    "Could not find your profile yet. Open Instagram once, then try again.",
+                                    android.widget.Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                });
             }
         });
     }
