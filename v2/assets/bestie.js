@@ -78,8 +78,9 @@
       var a = links[i];
       if (hidden && hidden.has(a)) continue;
       markHidden(a);
-      var box = a.closest ? a.closest('nav,[role="navigation"],div[role="list"],ul') : null;
-      if (box && box !== document.body && !(hidden && hidden.has(box))) markHidden(box);
+      /* Only the item itself: never the whole bar, Instagram's other tabs stay. */
+      var item = a.closest ? a.closest('li,[role="listitem"]') : null;
+      if (item && item !== document.body && !(hidden && hidden.has(item))) markHidden(item);
     }
   }
 
@@ -349,14 +350,31 @@
 
   /* ---------------- apply loop ---------------- */
 
+  /* Instagram can put '/' in the address bar for a moment while it moves between
+     tabs (profile, activity). Bouncing straight away killed those navigations, so
+     wait for the route to settle and only then go back to the inbox. */
+  var bounceTimer = null;
+  var lastBounceAt = 0;
+
+  function maybeBounceFromFeed() {
+    if (!isReelsFeed(p())) return false;
+    if (Date.now() - lastBounceAt < 2000) return true;
+    if (!bounceTimer) {
+      bounceTimer = setTimeout(function () {
+        bounceTimer = null;
+        if (!isReelsFeed(p())) return;   /* Instagram routed somewhere real */
+        lastBounceAt = Date.now();
+        location.replace(INBOX);
+      }, 400);
+    }
+    return true;
+  }
+
   function apply() {
     if (!document.documentElement) return;
     applyCss();
 
-    if (isReelsFeed(p())) {
-      location.replace(INBOX);
-      return;
-    }
+    if (maybeBounceFromFeed()) return;
 
     hideChrome();
     styleBottomNav();
