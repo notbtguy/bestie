@@ -3,9 +3,12 @@ package com.sanidhya.bestie;
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
@@ -15,6 +18,9 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -22,21 +28,29 @@ import java.io.InputStream;
 /**
  * Bestie: an Instagram client that only does DMs.
  *
- * The app is a full-screen WebView on Instagram's own web UI: Instagram's bottom bar,
- * its headers and its lists stay, and our injected script hides the feed, explore, the
- * reels feed and the "Use the app" banner, and locks a reel opened from a chat so it
- * cannot be swiped past.
+ * The page is Instagram's own mobile web inside a WebView; the app draws the bottom
+ * bar itself (DM, notifications, profile) so there is always exactly one footer, on
+ * every screen. Feed, explore and the reels feed are blocked, and a reel opened from a
+ * chat cannot be swiped past.
  */
 public class MainActivity extends Activity {
 
     static final String START_URL = "https://www.instagram.com/direct/inbox/";
+    static final String ACTIVITY_URL = "https://www.instagram.com/notifications/";
     static final String UA =
             "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) "
                     + "Chrome/126.0.0.0 Mobile Safari/537.36";
 
+    private static final int ORANGE = 0xFFFF7A00;
+    private static final int IDLE = 0xFF8E8E8E;
+
     private WebView web;
     private FrameLayout root;
     private String coreJs;
+    private final ImageButton[] tabs = new ImageButton[3];
+    private final View[] markers = new View[3];
+    private String tab = "chat";
+    private int barHeight;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -44,19 +58,132 @@ public class MainActivity extends Activity {
         getWindow().setBackgroundDrawableResource(android.R.color.black);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
 
+        barHeight = dp(56);
+
         root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
         root.setFitsSystemWindows(true);
 
         web = new WebView(this);
         web.setBackgroundColor(Color.BLACK);
-        root.addView(web, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        FrameLayout.LayoutParams wlp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        wlp.bottomMargin = barHeight;
+        root.addView(web, wlp);
+
+        root.addView(buildBar(), new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, barHeight, Gravity.BOTTOM));
 
         setContentView(root);
         coreJs = readAsset("bestie.js");
         setupWeb();
+        paintTabs();
         web.loadUrl(START_URL);
+    }
+
+    private int dp(int v) {
+        return Math.round(getResources().getDisplayMetrics().density * v);
+    }
+
+    /** Hairline divider on top, then three equal cells, each with a marker and an icon. */
+    private View buildBar() {
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.setOrientation(LinearLayout.VERTICAL);
+        bottom.setBackgroundColor(Color.BLACK);
+
+        View divider = new View(this);
+        divider.setBackgroundColor(0xFF262626);
+        bottom.addView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        bottom.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, barHeight - 1));
+
+        int[] icons = {R.drawable.ic_chat, R.drawable.ic_heart, R.drawable.ic_person};
+        final String[] keys = {"chat", "activity", "profile"};
+        for (int i = 0; i < icons.length; i++) {
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+
+            View marker = new View(this);
+            GradientDrawable pill = new GradientDrawable();
+            pill.setColor(Color.TRANSPARENT);
+            pill.setCornerRadius(dp(2));
+            marker.setBackground(pill);
+            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(40), dp(3));
+            mlp.gravity = Gravity.CENTER_HORIZONTAL;
+            cell.addView(marker, mlp);
+            markers[i] = marker;
+
+            ImageButton ib = new ImageButton(this);
+            ib.setImageResource(icons[i]);
+            ib.setBackgroundColor(Color.TRANSPARENT);
+            ib.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            ib.setPadding(0, dp(10), 0, dp(10));
+            ib.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            final String key = keys[i];
+            ib.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { onTab(key); }
+            });
+            cell.addView(ib);
+            tabs[i] = ib;
+
+            row.addView(cell);
+        }
+        return bottom;
+    }
+
+    private void paintTabs() {
+        String[] keys = {"chat", "activity", "profile"};
+        for (int i = 0; i < tabs.length; i++) {
+            boolean on = keys[i].equals(tab);
+            if (tabs[i] != null) tabs[i].setColorFilter(on ? ORANGE : IDLE);
+            if (markers[i] != null) {
+                GradientDrawable g = new GradientDrawable();
+                g.setColor(on ? ORANGE : Color.TRANSPARENT);
+                g.setCornerRadius(dp(2));
+                markers[i].setBackground(g);
+            }
+        }
+    }
+
+    private void onTab(String key) {
+        tab = key;
+        paintTabs();
+        navigate(key);
+    }
+
+    /** Prefer Instagram's own nav link (an in-app route change); fall back to a URL. */
+    private void navigate(String key) {
+        final String fallback = key.equals("chat") ? START_URL
+                : key.equals("activity") ? ACTIVITY_URL
+                : profileUrl();
+        String js = "(function(){try{return !!(window.__bestie&&window.__bestie.nav('"
+                + key + "'));}catch(e){return false;}})()";
+        web.evaluateJavascript(js, new android.webkit.ValueCallback<String>() {
+            @Override public void onReceiveValue(String value) {
+                if (value == null || !value.contains("true")) web.loadUrl(fallback);
+            }
+        });
+    }
+
+    private String profileUrl() {
+        try {
+            String cookies = CookieManager.getInstance().getCookie("https://www.instagram.com/");
+            if (cookies != null) {
+                for (String part : cookies.split(";")) {
+                    String[] kv = part.trim().split("=", 2);
+                    if (kv.length == 2 && kv[0].equals("ds_user")) {
+                        return "https://www.instagram.com/" + kv[1] + "/";
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return START_URL;
     }
 
     private String readAsset(String name) {
@@ -102,9 +229,6 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                /* Only the page itself. Iframe and sub-frame navigations are Instagram's
-                   own business; acting on them reloaded the app and looked like the tabs
-                   were broken. */
                 if (!request.isForMainFrame()) return false;
                 return handle(request.getUrl());
             }
@@ -118,15 +242,39 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 inject();
+                syncTab(url);
             }
 
             @Override
             public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
                 inject();
+                syncTab(url);
             }
         });
 
         web.setWebChromeClient(new WebChromeClient());
+    }
+
+    /** Keep the highlighted tab in step with the page, whoever navigated. */
+    private void syncTab(String url) {
+        String t = "chat";
+        if (url != null) {
+            String p = Uri.parse(url).getPath();
+            if (p != null && p.length() > 0) {
+                if (p.startsWith("/direct")) {
+                    t = "chat";
+                } else if (p.startsWith("/notifications") || p.startsWith("/accounts/activity")
+                        || p.startsWith("/your_activity")) {
+                    t = "activity";
+                } else if (p.length() > 1 && p.indexOf('/', 1) < 0) {
+                    t = "profile";
+                }
+            }
+        }
+        if (!t.equals(tab)) {
+            tab = t;
+            paintTabs();
+        }
     }
 
     private boolean handle(Uri u) {
