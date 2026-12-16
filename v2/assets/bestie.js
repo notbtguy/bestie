@@ -83,6 +83,72 @@
     }
   }
 
+  /* Instagram's own bottom nav and the "Use the app" banner sit on top of our bar.
+     Hide both: the nav by position (only bars pinned to the bottom), the banner by
+     its text, walking up to the fixed container that holds it. */
+  function nearBottom(el, tol) {
+    try {
+      var r = el.getBoundingClientRect();
+      return r.height > 0 && r.bottom >= ((window.innerHeight || 640) - tol);
+    } catch (e) { return false; }
+  }
+
+  /* Keep Instagram's own bottom bar (home, DM, profile) but space its icons evenly. */
+  function styleBottomNav() {
+    var navs = document.querySelectorAll('nav, [role="navigation"]');
+    for (var i = 0; i < navs.length; i++) {
+      var n = navs[i];
+      if (!nearBottom(n, 40)) continue;
+      n.style.setProperty('display', 'flex', 'important');
+      n.style.setProperty('justify-content', 'space-around', 'important');
+      n.style.setProperty('align-items', 'center', 'important');
+      n.style.setProperty('width', '100%', 'important');
+      var kids = n.children;
+      for (var k = 0; k < kids.length; k++) {
+        var kid = kids[k];
+        if (hidden && hidden.has(kid)) continue;
+        kid.style.setProperty('flex', '1 1 0%', 'important');
+        kid.style.setProperty('display', 'flex', 'important');
+        kid.style.setProperty('justify-content', 'center', 'important');
+        kid.style.setProperty('align-items', 'center', 'important');
+      }
+    }
+  }
+
+  var lastBannerAt = 0;
+  function hideAppBanner() {
+    var now = Date.now();
+    if (now - lastBannerAt < 1200) return;
+    lastBannerAt = now;
+    var node = null;
+    try {
+      var res = document.evaluate(
+        "//*[normalize-space(text())='Use the app' or normalize-space(text())='Open in app']",
+        document, null, 9, null);
+      node = res && res.singleNodeValue;
+    } catch (e) { node = null; }
+    if (!node) {
+      var cands = document.querySelectorAll('a,button,span,div');
+      for (var i = 0; i < cands.length; i++) {
+        var el = cands[i];
+        if (el.children.length) continue;
+        var t = (el.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        if (t === 'use the app' || t === 'open in app') { node = el; break; }
+      }
+    }
+    if (!node) return;
+    var box = node;
+    for (var k = 0; k < 7 && box && box.parentElement && box !== document.body; k++) {
+      var cs;
+      try { cs = getComputedStyle(box); } catch (e3) { break; }
+      if (cs.position === 'fixed' || cs.position === 'sticky') { markHidden(box); return; }
+      box = box.parentElement;
+    }
+    /* No fixed wrapper found: hide the smallest ancestor that still looks like a banner. */
+    var up = node.parentElement;
+    if (up && up !== document.body && (up.textContent || '').length < 80) markHidden(up);
+  }
+
   /* ---------------- reel dead end ---------------- */
 
   function mostVisibleVideo() {
@@ -293,6 +359,8 @@
     }
 
     hideChrome();
+    styleBottomNav();
+    hideAppBanner();
     if (inViewer()) lockReel();
     else hideEndCard();
   }
