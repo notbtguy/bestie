@@ -4,7 +4,7 @@ A DM-only Instagram client for Android. It opens straight into Instagram DMs, hi
 feed, explore and the reels feed, and makes a reel opened from a chat a dead end: you can
 watch the one reel a friend sent, but you cannot swipe on to any other reel.
 
-Version 2.2.1, package `com.sanidhya.bestie`, versionCode 15, minSdk 24, targetSdk 34.
+Version 2.2.2, package `com.sanidhya.bestie`, versionCode 15, minSdk 24, targetSdk 34.
 
 ## How it works
 
