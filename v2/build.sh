@@ -5,7 +5,7 @@ SDK=/tmp/sdk/android-15
 JAR=/tmp/sdk/android-35/android.jar
 AAPT2=$SDK/aapt2
 APP=/tmp/app
-rm -rf $APP/gen $APP/classes $APP/dexout $APP/apkroot $APP/unsigned.apk $APP/aligned.apk $APP/res.zip $APP/bestie-2.0.1.apk
+rm -rf $APP/gen $APP/classes $APP/dexout $APP/apkroot $APP/unsigned.apk $APP/aligned.apk $APP/res.zip $APP/bestie-2.1.0.apk
 mkdir -p $APP/gen $APP/classes $APP/dexout $APP/apkroot/assets
 
 $AAPT2 compile --dir $APP/res -o $APP/res.zip
@@ -31,5 +31,5 @@ fi
 
 $SDK/apksigner sign --ks $APP/bestie.jks --ks-pass pass:bestie2026 --key-pass pass:bestie2026 \
     --v1-signing-enabled true --v2-signing-enabled true \
-    --out $APP/bestie-2.0.1.apk $APP/aligned.apk
+    --out $APP/bestie-2.1.0.apk $APP/aligned.apk
 echo BUILD_OK
