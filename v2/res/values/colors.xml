@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_orange">#FF7A00</color>
+    <color name="bar_background">#FF000000</color>
+    <color name="bar_divider">#FF262626</color>
+    <color name="tab_idle">#FF8E8E8E</color>
+</resources>
