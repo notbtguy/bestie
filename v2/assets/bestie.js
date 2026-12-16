@@ -136,14 +136,19 @@
     if (now - lastLockAt < 600) return;
     lastLockAt = now;
 
+    var keep = mostVisibleVideo();
     var sc = scrollers();
+    var vh = window.innerHeight || 640;
     for (var i = 0; i < sc.length; i++) {
+      /* Only the scroller that holds the playing reel gets frozen. Comment sheets and
+         other small panels keep scrolling, so reading comments still works. */
+      if (keep && !sc[i].contains(keep)) continue;
+      if (sc[i].clientHeight < vh * 0.5) continue;
       sc[i].style.setProperty('overflow', 'hidden', 'important');
       sc[i].style.setProperty('scroll-snap-type', 'none', 'important');
       sc[i].style.setProperty('touch-action', 'none', 'important');
     }
 
-    var keep = mostVisibleVideo();
     var vids = document.querySelectorAll('video');
     for (var v = 0; v < vids.length; v++) {
       var vid = vids[v];
