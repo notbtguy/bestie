@@ -16,7 +16,7 @@ function setup(url, { bigVideo = true } = {}) {
       </div>
       <div id="comments" style="overflow-y:auto"><div>c</div></div>
     </div>
-    <nav id="ignav"><a href="/">home</a><a href="/direct/inbox/">dm</a><a href="/me/">me</a></nav>
+    <nav id="ignav" style="display:none"><a href="/">home</a><a href="/direct/inbox/">dm</a><a href="/me/">me</a></nav>
     <div id="appbanner" style="position:fixed"><span>Use the app</span></div>
   </body></html>`;
   const navs = [];
@@ -120,6 +120,34 @@ function check(name, cond, extra) {
     const card = [...d.querySelectorAll('div')].find((el) => (el.textContent || '').includes('end of this reel'));
     check('end card shown after reel ends', !!card);
     check('end card offers back to chat', !!card && card.textContent.includes('Back to chat'));
+  }
+
+  // 5a. a nav Instagram mounted but hid on the DM route must be pinned to the bottom
+  {
+    const w = setup('https://www.instagram.com/direct/inbox/');
+    w.eval(src);
+    await sleep(500);
+    const nav = w.document.getElementById('ignav');
+    check('hidden ig nav is shown again', nav.style.display === 'flex', 'display=' + nav.style.display);
+    check('ig nav pinned to the bottom edge', nav.style.position === 'fixed', 'position=' + nav.style.position);
+    check('ig nav has bar height', nav.style.height === '56px', 'height=' + nav.style.height);
+    check('ig nav items share the width', nav.children[0].style.flex.indexOf('1 1 0') === 0, nav.children[0].style.flex);
+  }
+  {
+    const w = setup('https://www.instagram.com/direct/t/1/');
+    w.eval(src);
+    await sleep(300);
+    w.history.pushState({}, '', '/');
+    await sleep(200);
+    check('leaving the feed from DMs lands on activity', w.__bestie.bounceTarget() === '/notifications/', w.__bestie.bounceTarget());
+  }
+  {
+    const w = setup('https://www.instagram.com/notifications/');
+    w.eval(src);
+    await sleep(300);
+    w.history.pushState({}, '', '/');
+    await sleep(200);
+    check('leaving the feed elsewhere lands on the inbox', w.__bestie.bounceTarget() === '/direct/inbox/', w.__bestie.bounceTarget());
   }
 
   // 5. routing: profile and activity must not be bounced, the home feed must be
