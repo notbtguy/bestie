@@ -51,6 +51,8 @@ public class MainActivity extends Activity {
     private final View[] markers = new View[3];
     private String tab = "chat";
     private int barHeight;
+    private boolean retriedOnce;
+    private View retryView;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -243,12 +245,30 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 inject();
                 syncTab(url);
+                if (retryView != null) {
+                    root.removeView(retryView);
+                    retryView = null;
+                }
             }
 
             @Override
             public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
                 inject();
                 syncTab(url);
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request,
+                                        android.webkit.WebResourceError error) {
+                if (request == null || !request.isForMainFrame()) return;
+                if (!retriedOnce) {
+                    retriedOnce = true;
+                    view.postDelayed(new Runnable() {
+                        @Override public void run() { web.loadUrl(START_URL); }
+                    }, 900);
+                } else {
+                    showRetry();
+                }
             }
         });
 
@@ -308,6 +328,32 @@ public class MainActivity extends Activity {
     private void inject() {
         if (coreJs == null || coreJs.length() == 0) return;
         web.evaluateJavascript(coreJs, null);
+    }
+
+    /** Never leave a blank screen: a load failure gets a tap-to-retry card. */
+    private void showRetry() {
+        if (retryView != null) return;
+        android.widget.TextView t = new android.widget.TextView(this);
+        t.setText("Instagram did not load. Tap to try again.");
+        t.setTextColor(0xFFFFFFFF);
+        t.setTextSize(16f);
+        t.setGravity(Gravity.CENTER);
+        t.setBackgroundColor(Color.BLACK);
+        t.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (retryView != null) {
+                    root.removeView(retryView);
+                    retryView = null;
+                }
+                retriedOnce = false;
+                web.loadUrl(START_URL);
+            }
+        });
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        lp.bottomMargin = barHeight;
+        root.addView(t, lp);
+        retryView = t;
     }
 
     @Override
