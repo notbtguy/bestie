@@ -1,0 +1,332 @@
+/* Bestie 2.0 — DM-only Instagram shell.
+   Injected by MainActivity on every page. Safe to run repeatedly.
+   Job: open in DMs, keep the dark Konvo-style shell, and make a reel opened
+   from a chat a dead end: watch it once, no swiping to any other reel. */
+(function () {
+  'use strict';
+  if (window.__bestie && window.__bestie.installed) {
+    window.__bestie.apply();
+    return;
+  }
+  var B = { installed: true, version: '2.0.0' };
+  window.__bestie = B;
+
+  var INBOX = '/direct/inbox/';
+  var styleEl = null;
+  var timer = null;
+  var overlay = null;
+  var lastLockAt = 0;
+  var lastKeep = null;
+  var lastKeepAt = 0;
+  var hidden = (typeof WeakSet !== 'undefined') ? new WeakSet() : null;
+
+  function p() { return location.pathname || '/'; }
+
+  function isReelRoute(path) {
+    return /^\/reels?\/[^\/]+\/?$/.test(path || p());
+  }
+
+  function isReelsFeed(path) {
+    var q = path || p();
+    if (q === '' || q === '/') return true;
+    if (/^\/explore/.test(q)) return true;
+    if (/^\/reels\/?$/.test(q)) return true;
+    return false;
+  }
+
+  function markHidden(el) {
+    if (!el || el.nodeType !== 1) return;
+    el.style.setProperty('display', 'none', 'important');
+    if (hidden) hidden.add(el);
+  }
+
+  /* ---------------- dark shell + chrome we do not want ---------------- */
+
+  var CSS = [
+    'html,body{background:#000 !important;}',
+    ':root,html{color-scheme:dark;',
+    '--ig-primary-background:#000000;',
+    '--ig-secondary-background:#121212;',
+    '--ig-elevated-background:#1c1c1c;',
+    '--ig-primary-text:#f5f5f5;',
+    '--ig-secondary-text:#a8a8a8;',
+    '--ig-separator:#262626;',
+    '--ig-banner-background:#1c1c1c;',
+    '--ig-highlight-background:#262626;',
+    '--ig-tertiary-background:#1c1c1c;',
+    '--ig-link:#4a9eff;}',
+    '[aria-label="Next"],[aria-label="Previous"]{display:none !important;}',
+    'a[href="/explore/"],a[href="/reels/"]{display:none !important;}'
+  ].join('');
+
+  function applyCss() {
+    if (!document.documentElement) return;
+    if (!styleEl || !styleEl.parentNode) {
+      styleEl = document.createElement('style');
+      styleEl.id = 'bestie-style';
+      (document.head || document.documentElement).appendChild(styleEl);
+    }
+    if (styleEl.textContent !== CSS) styleEl.textContent = CSS;
+    try { document.documentElement.style.colorScheme = 'dark'; } catch (e) {}
+  }
+
+  /* Instagram's own bottom bar / side rail: hide the container that holds an
+     explore or reels link, without touching the DM header. */
+  function hideChrome() {
+    var links = document.querySelectorAll('a[href="/explore/"],a[href="/reels/"],a[href^="/explore/"]');
+    for (var i = 0; i < links.length; i++) {
+      var a = links[i];
+      if (hidden && hidden.has(a)) continue;
+      markHidden(a);
+      var box = a.closest ? a.closest('nav,[role="navigation"],div[role="list"],ul') : null;
+      if (box && box !== document.body && !(hidden && hidden.has(box))) markHidden(box);
+    }
+  }
+
+  /* ---------------- reel dead end ---------------- */
+
+  function mostVisibleVideo() {
+    var now = Date.now();
+    if (lastKeepAt && now - lastKeepAt < 400 && lastKeep && lastKeep.isConnected) return lastKeep;
+    var vids = document.querySelectorAll('video');
+    var best = null, bestArea = 0;
+    var vw = window.innerWidth || 360, vh = window.innerHeight || 640;
+    for (var i = 0; i < vids.length; i++) {
+      var r = vids[i].getBoundingClientRect();
+      var w = Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0));
+      var h = Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0));
+      if (w * h > bestArea) { bestArea = w * h; best = vids[i]; }
+    }
+    lastKeep = best;
+    lastKeepAt = now;
+    return best;
+  }
+
+  /* A reel viewer: the reel permalink route, or any video big enough to be a player
+     (this is how a reel opened from a DM shows up — a modal over /direct/). */
+  function inViewer() {
+    if (isReelRoute()) return true;
+    var vids = document.querySelectorAll('video');
+    if (!vids.length) return false;
+    var area = (window.innerWidth || 360) * (window.innerHeight || 640);
+    for (var i = 0; i < vids.length; i++) {
+      var r = vids[i].getBoundingClientRect();
+      if (r.width * r.height > area * 0.3) return true;
+    }
+    return false;
+  }
+
+  function scrollers() {
+    var out = [];
+    var nodes = document.querySelectorAll('div,section,main,[role="dialog"]');
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i], cs;
+      try { cs = getComputedStyle(el); } catch (e) { continue; }
+      if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 10) {
+        out.push(el);
+      } else if (cs.scrollSnapType && cs.scrollSnapType !== 'none') {
+        out.push(el);
+      }
+    }
+    return out;
+  }
+
+  function lockReel() {
+    var now = Date.now();
+    if (now - lastLockAt < 600) return;
+    lastLockAt = now;
+
+    var sc = scrollers();
+    for (var i = 0; i < sc.length; i++) {
+      sc[i].style.setProperty('overflow', 'hidden', 'important');
+      sc[i].style.setProperty('scroll-snap-type', 'none', 'important');
+      sc[i].style.setProperty('touch-action', 'none', 'important');
+    }
+
+    var keep = mostVisibleVideo();
+    var vids = document.querySelectorAll('video');
+    for (var v = 0; v < vids.length; v++) {
+      var vid = vids[v];
+      if (vid === keep) {
+        vid.loop = false;
+        vid.removeAttribute('loop');
+        if (!vid.__bestieEnd) {
+          vid.__bestieEnd = 1;
+          vid.addEventListener('ended', showEndCard);
+        }
+        continue;
+      }
+      var node = vid;
+      while (node.parentElement && !node.parentElement.contains(keep) && node.parentElement !== document.body) {
+        node = node.parentElement;
+      }
+      markHidden(node);
+      try { vid.pause(); } catch (e) {}
+    }
+
+    /* anything that offers "more reels" next to the player */
+    var more = document.querySelectorAll('a[href="/reels/"],a[href^="/explore/"]');
+    for (var m = 0; m < more.length; m++) markHidden(more[m]);
+  }
+
+  function showEndCard() {
+    if (overlay || !inViewer()) return;
+    overlay = document.createElement('div');
+    overlay.setAttribute('role', 'dialog');
+    overlay.style.cssText =
+      'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2147483647;' +
+      'background:rgba(18,18,18,0.97);color:#fff;padding:22px 24px;border-radius:18px;text-align:center;' +
+      'font:15px -apple-system,sans-serif;max-width:82%;box-shadow:0 8px 32px rgba(0,0,0,0.6);';
+    var t = document.createElement('div');
+    t.textContent = 'That is the end of this reel.';
+    t.style.marginBottom = '16px';
+    var b = document.createElement('div');
+    b.textContent = 'Back to chat';
+    b.style.cssText = 'background:#7C3AED;color:#fff;border-radius:12px;padding:11px 22px;' +
+      'font-size:15px;display:inline-block;';
+    b.addEventListener('click', backToChat);
+    overlay.appendChild(t);
+    overlay.appendChild(b);
+    document.body.appendChild(overlay);
+  }
+
+  function hideEndCard() {
+    if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
+    overlay = null;
+  }
+
+  function backToChat() {
+    hideEndCard();
+    if (history.length > 1) history.back();
+    else location.href = INBOX;
+  }
+
+  /* Freeze vertical swipes in the viewer, but let comment sheets scroll. */
+  function nearestScroller(el) {
+    while (el && el !== document.body && el.nodeType === 1) {
+      var cs;
+      try { cs = getComputedStyle(el); } catch (e) { return null; }
+      if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 10) return el;
+      el = el.parentElement;
+    }
+    return null;
+  }
+
+  function blockMove(e) {
+    if (!inViewer()) return;
+    var t = e.target;
+    if (t && t.closest && t.closest('textarea,input,[contenteditable="true"]')) return;
+    var keep = mostVisibleVideo();
+    var sc = nearestScroller(t);
+    if (sc && (!keep || !sc.contains(keep))) return;
+    if (e.cancelable) e.preventDefault();
+  }
+
+  document.addEventListener('touchmove', blockMove, { capture: true, passive: false });
+  document.addEventListener('wheel', blockMove, { capture: true, passive: false });
+  document.addEventListener('keydown', function (e) {
+    if (!inViewer()) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'PageDown' || e.key === 'PageUp') {
+      var t = e.target;
+      if (t && t.closest && t.closest('textarea,input,[contenteditable="true"]')) return;
+      e.preventDefault();
+    }
+  }, true);
+
+  /* ---------------- bottom bar navigation ---------------- */
+
+  function ownUser() {
+    var m = (document.cookie || '').match(/(?:^|;\s*)ds_user=([^;]+)/);
+    return m ? decodeURIComponent(m[1]) : null;
+  }
+
+  function clickHref(re) {
+    var as = document.querySelectorAll('a[href]');
+    for (var i = 0; i < as.length; i++) {
+      var h = as[i].getAttribute('href') || '';
+      if (re.test(h)) {
+        try { as[i].click(); return true; } catch (e) {}
+      }
+    }
+    return false;
+  }
+
+  B.nav = function (which) {
+    try {
+      if (which === 'chat') {
+        if (p().indexOf('/direct') === 0) return true;
+        location.href = INBOX;
+        return true;
+      }
+      if (which === 'activity') {
+        if (clickHref(/^\/notifications\/?$|^\/accounts\/activity/)) return true;
+        location.href = '/notifications/';
+        return true;
+      }
+      if (which === 'profile') {
+        var u = ownUser();
+        if (u) {
+          var esc = u.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          if (clickHref(new RegExp('^/' + esc + '/?$'))) return true;
+          location.href = '/' + u + '/';
+          return true;
+        }
+      }
+    } catch (e) {}
+    return false;
+  };
+
+  /* ---------------- apply loop ---------------- */
+
+  function apply() {
+    if (!document.documentElement) return;
+    applyCss();
+
+    if (isReelsFeed(p())) {
+      location.replace(INBOX);
+      return;
+    }
+
+    hideChrome();
+    if (inViewer()) lockReel();
+    else hideEndCard();
+  }
+
+  function schedule() {
+    if (document.hidden) return;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(function () { timer = null; apply(); }, 120);
+  }
+
+  function start() {
+    apply();
+    try {
+      var mo = new MutationObserver(function (muts) {
+        if (document.hidden) return;
+        for (var i = 0; i < muts.length; i++) {
+          if (muts[i].addedNodes.length) { schedule(); return; }
+        }
+      });
+      mo.observe(document.documentElement, { childList: true, subtree: true });
+    } catch (e) {}
+
+    ['pushState', 'replaceState'].forEach(function (name) {
+      var orig = history[name];
+      history[name] = function () {
+        var r = orig.apply(this, arguments);
+        setTimeout(schedule, 0);
+        return r;
+      };
+    });
+    window.addEventListener('popstate', schedule);
+    window.addEventListener('resize', schedule);
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) schedule();
+    });
+  }
+
+  B.apply = schedule;
+
+  if (document.documentElement) start();
+  else document.addEventListener('DOMContentLoaded', start);
+})();
