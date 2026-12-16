@@ -163,6 +163,25 @@ function check(name, cond, extra) {
     check('leaving the feed elsewhere lands on the inbox', w.__bestie.bounceTarget() === '/direct/inbox/', w.__bestie.bounceTarget());
   }
 
+  // 5b. profile tab must reach the logged-in account's own profile
+  {
+    const w = setup('https://www.instagram.com/direct/inbox/');
+    w.eval(src);
+    await sleep(400);
+    const d = w.document;
+    const a = d.createElement('a');
+    a.setAttribute('href', '/pratibha_sangle_/');
+    a.setAttribute('aria-label', 'Profile');
+    d.body.appendChild(a);
+    const clicked = [];
+    a.addEventListener('click', (e) => { e.preventDefault(); clicked.push(a.getAttribute('href')); });
+    const who = w.__bestie.whoami();
+    check('handle read from the profile link when no cookie', who === 'pratibha_sangle_', String(who));
+    const ok = w.__bestie.nav('profile');
+    await sleep(50);
+    check('profile tab clicks the logged-in profile link', ok === true && clicked[0] === '/pratibha_sangle_/', JSON.stringify(clicked));
+  }
+
   // 5. routing: profile and activity must not be bounced, the home feed must be
   {
     const w = setup('https://www.instagram.com/notifications/');
