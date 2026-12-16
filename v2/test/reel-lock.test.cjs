@@ -7,6 +7,7 @@ const ZERO = { width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0, x: 0, 
 
 function setup(url, { bigVideo = true } = {}) {
   const html = `<!doctype html><html><body>
+    <div id="shellwrap" role="navigation">
     <div id="thread" style="overflow-y:auto"><div>message</div></div>
     <div id="viewer" role="dialog">
       <div id="scroller" style="overflow-y:auto">
@@ -18,6 +19,7 @@ function setup(url, { bigVideo = true } = {}) {
     </div>
     <nav id="ignav" style="display:none"><a href="/">home</a><a href="/notifications/">act</a><a href="/direct/inbox/">dm</a><a href="/me/">me</a></nav>
     <div id="appbanner" style="position:fixed"><span>Use the app</span></div>
+    </div>
   </body></html>`;
   const navs = [];
   const vc = new VirtualConsole();
@@ -32,6 +34,7 @@ function setup(url, { bigVideo = true } = {}) {
   w.Element.prototype.getBoundingClientRect = function () {
     if (this.id === 'v1') return bigVideo ? BIG : ZERO;
     if (this.id === 'ignav' || this.id === 'appbanner') return BOTTOM;
+    if (this.id === 'shellwrap') return { width: 390, height: 844, top: 0, left: 0, right: 390, bottom: 844, x: 0, y: 0 };
     return ZERO;
   };
   const scrollable = ['scroller', 'thread', 'comments'];
@@ -74,6 +77,7 @@ function check(name, cond, extra) {
 
     const nav = d.getElementById('ignav');
     check('instagram own nav hidden (the app draws its own)', nav.style.display === 'none', 'display=' + nav.style.display);
+    check('full-page navigation wrapper is never hidden', d.getElementById('shellwrap').style.display !== 'none', 'display=' + d.getElementById('shellwrap').style.display);
     check('use-the-app banner hidden', d.getElementById('appbanner').style.display === 'none', 'display=' + d.getElementById('appbanner').style.display);
 
     const comments = d.getElementById('comments');
