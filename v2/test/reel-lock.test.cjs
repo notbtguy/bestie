@@ -1,4 +1,4 @@
-const { JSDOM } = require('jsdom');
+const { JSDOM, VirtualConsole } = require('jsdom');
 const fs = require('fs');
 const src = fs.readFileSync('/tmp/app/assets/bestie.js', 'utf8');
 
@@ -19,8 +19,13 @@ function setup(url, { bigVideo = true } = {}) {
     <nav id="ignav"><a href="/">home</a><a href="/direct/inbox/">dm</a><a href="/me/">me</a></nav>
     <div id="appbanner" style="position:fixed"><span>Use the app</span></div>
   </body></html>`;
-  const dom = new JSDOM(html, { url, runScripts: 'outside-only', pretendToBeVisual: true });
+  const navs = [];
+  const vc = new VirtualConsole();
+  vc.on('jsdomError', (e) => navs.push(String((e && e.message) || e)));
+  vc.on('error', (e) => navs.push(String(e)));
+  const dom = new JSDOM(html, { url, runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole: vc });
   const w = dom.window;
+  w.__navs = navs;
   Object.defineProperty(w, 'innerWidth', { value: 390, configurable: true });
   Object.defineProperty(w, 'innerHeight', { value: 844, configurable: true });
   const BOTTOM = { width: 390, height: 64, top: 780, left: 0, right: 390, bottom: 844, x: 0, y: 0 };
@@ -115,6 +120,26 @@ function check(name, cond, extra) {
     const card = [...d.querySelectorAll('div')].find((el) => (el.textContent || '').includes('end of this reel'));
     check('end card shown after reel ends', !!card);
     check('end card offers back to chat', !!card && card.textContent.includes('Back to chat'));
+  }
+
+  // 5. routing: profile and activity must not be bounced, the home feed must be
+  {
+    const w = setup('https://www.instagram.com/notifications/');
+    w.eval(src);
+    await sleep(800);
+    check('notifications route: no bounce', w.__navs.length === 0, JSON.stringify(w.__navs));
+  }
+  {
+    const w = setup('https://www.instagram.com/thatbtmedico/');
+    w.eval(src);
+    await sleep(800);
+    check('profile route: no bounce', w.__navs.length === 0, JSON.stringify(w.__navs));
+  }
+  {
+    const w = setup('https://www.instagram.com/');
+    w.eval(src);
+    await sleep(1000);
+    check('home feed: bounced to the inbox', w.__navs.length > 0, JSON.stringify(w.__navs));
   }
 
   console.log(`\n${pass} passed, ${fail} failed`);
