@@ -94,26 +94,65 @@
     } catch (e) { return false; }
   }
 
-  /* Keep Instagram's own bottom bar (home, DM, profile) but space its icons evenly. */
-  function styleBottomNav() {
-    var navs = document.querySelectorAll('nav, [role="navigation"]');
-    for (var i = 0; i < navs.length; i++) {
-      var n = navs[i];
-      if (!nearBottom(n, 40)) continue;
-      n.style.setProperty('display', 'flex', 'important');
-      n.style.setProperty('justify-content', 'space-around', 'important');
-      n.style.setProperty('align-items', 'center', 'important');
-      n.style.setProperty('width', '100%', 'important');
-      var kids = n.children;
-      for (var k = 0; k < kids.length; k++) {
-        var kid = kids[k];
-        if (hidden && hidden.has(kid)) continue;
-        kid.style.setProperty('flex', '1 1 0%', 'important');
-        kid.style.setProperty('display', 'flex', 'important');
-        kid.style.setProperty('justify-content', 'center', 'important');
-        kid.style.setProperty('align-items', 'center', 'important');
-      }
+  /* Instagram's own bottom bar: keep it, and if Instagram has it mounted but hidden
+     (or laid out in flow below the fold) pin it to the bottom of the screen so every
+     screen has one bar and only one. We never draw a bar of our own. */
+  function tabLinks(nav) {
+    var links = nav.querySelectorAll('a[href]');
+    var n = 0;
+    for (var j = 0; j < links.length; j++) {
+      var h = links[j].getAttribute('href') || '';
+      if (h === '/' || h.indexOf('/direct') === 0 || h.indexOf('/explore') === 0 ||
+          h.indexOf('/reels') === 0 || h.indexOf('/notifications') === 0 ||
+          h.indexOf('/accounts/activity') === 0 || /^\/[A-Za-z0-9._]+\/?$/.test(h)) n++;
     }
+    return n;
+  }
+
+  function findTabBar() {
+    var navs = document.querySelectorAll('nav, [role="navigation"]');
+    var best = null, bestScore = 0;
+    for (var i = 0; i < navs.length; i++) {
+      var score = tabLinks(navs[i]);
+      if (score > bestScore) { bestScore = score; best = navs[i]; }
+    }
+    return bestScore >= 2 ? best : null;
+  }
+
+  function ensureNav() {
+    var nav = findTabBar();
+    if (!nav) return false;
+    var cs = {};
+    try { cs = getComputedStyle(nav); } catch (e) {}
+    nav.style.setProperty('display', 'flex', 'important');
+    nav.style.setProperty('visibility', 'visible', 'important');
+    nav.style.setProperty('opacity', '1', 'important');
+    nav.style.setProperty('justify-content', 'space-around', 'important');
+    nav.style.setProperty('align-items', 'center', 'important');
+    if (cs.position !== 'fixed') {
+      /* In flow, or hidden on this route: lift it to the bottom edge. */
+      nav.style.setProperty('position', 'fixed', 'important');
+      nav.style.setProperty('left', '0', 'important');
+      nav.style.setProperty('right', '0', 'important');
+      nav.style.setProperty('bottom', '0', 'important');
+      nav.style.setProperty('top', 'auto', 'important');
+      nav.style.setProperty('width', '100%', 'important');
+      nav.style.setProperty('height', '56px', 'important');
+      nav.style.setProperty('z-index', '2147483000', 'important');
+      nav.style.setProperty('background', '#000', 'important');
+      nav.style.setProperty('border-top', '1px solid #262626', 'important');
+      if (document.body) document.body.style.setProperty('padding-bottom', '56px', 'important');
+    }
+    var kids = nav.children;
+    for (var k = 0; k < kids.length; k++) {
+      var kid = kids[k];
+      if (hidden && hidden.has(kid)) continue;
+      kid.style.setProperty('flex', '1 1 0%', 'important');
+      kid.style.setProperty('display', 'flex', 'important');
+      kid.style.setProperty('justify-content', 'center', 'important');
+      kid.style.setProperty('align-items', 'center', 'important');
+    }
+    return true;
   }
 
   var lastBannerAt = 0;
@@ -355,6 +394,14 @@
      wait for the route to settle and only then go back to the inbox. */
   var bounceTimer = null;
   var lastBounceAt = 0;
+  var lastPath = '';
+
+  /* Where leaving the feed should land. From inside DMs (the inbox has no bar of its
+     own, because Instagram does not draw one there) going back to the inbox would be a
+     dead end, so it lands on the activity page, which does have the bar. */
+  B.bounceTarget = function () {
+    return (lastPath && lastPath.indexOf('/direct') === 0) ? '/notifications/' : INBOX;
+  };
 
   function maybeBounceFromFeed() {
     if (!isReelsFeed(p())) return false;
@@ -364,7 +411,7 @@
         bounceTimer = null;
         if (!isReelsFeed(p())) return;   /* Instagram routed somewhere real */
         lastBounceAt = Date.now();
-        location.replace(INBOX);
+        location.replace(B.bounceTarget());
       }, 400);
     }
     return true;
@@ -372,12 +419,14 @@
 
   function apply() {
     if (!document.documentElement) return;
+    var here = p();
+    if (here !== lastPath && !isReelsFeed(here)) lastPath = here;
     applyCss();
 
     if (maybeBounceFromFeed()) return;
 
     hideChrome();
-    styleBottomNav();
+    ensureNav();
     hideAppBanner();
     if (inViewer()) lockReel();
     else hideEndCard();
