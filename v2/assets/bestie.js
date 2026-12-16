@@ -352,9 +352,24 @@
 
   /* ---------------- bottom bar navigation ---------------- */
 
+  /* The logged-in handle. The cookie is the surest source, but Instagram's web app
+     does not always set it, so the page itself is read as a fallback: the profile
+     link carries the handle in its href. */
   function ownUser() {
     var m = (document.cookie || '').match(/(?:^|;\s*)ds_user=([^;]+)/);
-    return m ? decodeURIComponent(m[1]) : null;
+    if (m) return decodeURIComponent(m[1]);
+    var a = document.querySelector('a[aria-label="Profile"], a[aria-label*="Profile"]');
+    if (a) {
+      var mm = (a.getAttribute('href') || '').match(/^\/([A-Za-z0-9._]+)\/?$/);
+      if (mm) return mm[1];
+    }
+    var links = document.querySelectorAll('a[href]');
+    for (var i = 0; i < links.length; i++) {
+      var hh = links[i].getAttribute('href') || '';
+      var m2 = hh.match(/^\/([A-Za-z0-9._]+)\/?$/);
+      if (m2 && links[i].querySelector('img')) return m2[1];
+    }
+    return null;
   }
 
   function clickHref(re) {
@@ -388,6 +403,9 @@
           location.href = '/' + u + '/';
           return true;
         }
+        /* No handle found yet: use Instagram's own profile link if it is there. */
+        var pl = document.querySelector('a[aria-label="Profile"], a[aria-label*="Profile"]');
+        if (pl) { try { pl.click(); return true; } catch (e2) {} }
       }
     } catch (e) {}
     return false;
@@ -472,6 +490,7 @@
   }
 
   B.apply = schedule;
+  B.whoami = ownUser;
 
   if (document.documentElement) start();
   else document.addEventListener('DOMContentLoaded', start);
