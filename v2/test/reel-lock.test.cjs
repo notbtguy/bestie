@@ -16,13 +16,18 @@ function setup(url, { bigVideo = true } = {}) {
       </div>
       <div id="comments" style="overflow-y:auto"><div>c</div></div>
     </div>
+    <nav id="ignav"><a href="/">home</a><a href="/direct/inbox/">dm</a><a href="/me/">me</a></nav>
+    <div id="appbanner" style="position:fixed"><span>Use the app</span></div>
   </body></html>`;
   const dom = new JSDOM(html, { url, runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window;
   Object.defineProperty(w, 'innerWidth', { value: 390, configurable: true });
   Object.defineProperty(w, 'innerHeight', { value: 844, configurable: true });
+  const BOTTOM = { width: 390, height: 64, top: 780, left: 0, right: 390, bottom: 844, x: 0, y: 0 };
   w.Element.prototype.getBoundingClientRect = function () {
-    return this.id === 'v1' && bigVideo ? BIG : ZERO;
+    if (this.id === 'v1') return bigVideo ? BIG : ZERO;
+    if (this.id === 'ignav' || this.id === 'appbanner') return BOTTOM;
+    return ZERO;
   };
   const scrollable = ['scroller', 'thread', 'comments'];
   Object.defineProperty(w.HTMLElement.prototype, 'scrollHeight', {
@@ -61,6 +66,11 @@ function check(name, cond, extra) {
     const swipe = new w.Event('touchmove', { cancelable: true, bubbles: true });
     scroller.dispatchEvent(swipe);
     check('modal reel: swipe blocked', swipe.defaultPrevented === true);
+
+    const nav = d.getElementById('ignav');
+    check('ig bottom nav kept', nav.style.display !== 'none', 'display=' + nav.style.display);
+    check('ig bottom nav evenly spaced', nav.style.display === 'flex' && nav.style.justifyContent === 'space-around', nav.style.display + '/' + nav.style.justifyContent);
+    check('use-the-app banner hidden', d.getElementById('appbanner').style.display === 'none', 'display=' + d.getElementById('appbanner').style.display);
 
     const comments = d.getElementById('comments');
     const cScroll = new w.Event('touchmove', { cancelable: true, bubbles: true });
