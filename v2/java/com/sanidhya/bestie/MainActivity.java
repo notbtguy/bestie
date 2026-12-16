@@ -102,6 +102,10 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                /* Only the page itself. Iframe and sub-frame navigations are Instagram's
+                   own business; acting on them reloaded the app and looked like the tabs
+                   were broken. */
+                if (!request.isForMainFrame()) return false;
                 return handle(request.getUrl());
             }
 
@@ -127,6 +131,8 @@ public class MainActivity extends Activity {
 
     private boolean handle(Uri u) {
         if (u == null) return false;
+        String current = web.getUrl();
+        if (current != null && current.equals(u.toString())) return false;
         String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase();
         String host = u.getHost() == null ? "" : u.getHost().toLowerCase();
         if (!scheme.equals("http") && !scheme.equals("https")) {
